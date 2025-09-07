@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Gold Price Prediction</title>
+  <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
+  <style>
+    body { font-family: Arial, Helvetica, sans-serif; padding: 18px; background: #fffaf0; }
+    #chart { width: 95%; height: 520px; margin-top: 14px; }
+    form { margin-bottom: 8px; }
+    h1, h2 { color: #333; }
+    button { margin-left: 10px; padding: 6px 12px; }
+  </style>
+</head>
+<body>
+  <h1>Dự đoán giá vàng — Upload test data</h1>
+  <form id="uploadForm" enctype="multipart/form-data">
+    <input type="file" id="file" name="file" accept=".csv" required />
+    <button type="submit">Upload</button>
+  </form>
+
+  <h2>Dự đoán & Thực tế giá vàng 10 ngày</h2>
+  <div id="chart"></div>
+
+  <script>
+    document.getElementById('uploadForm').addEventListener('submit', async function (evt) {
+      evt.preventDefault();
+
+      const fileInput = document.getElementById('file');
+      if (!fileInput.files.length) {
+        console.log('No file selected');
+        return;
+      }
+
+      const fd = new FormData();
+      fd.append('file', fileInput.files[0]);
+
+      try {
+        const resp = await fetch('http://127.0.0.1:5000/upload', { method: 'POST', body: fd });
+        if (!resp.ok) {
+          const text = await resp.text();
+          throw new Error(`Server returned ${resp.status}: ${text}`);
+        }
+        const data = await resp.json();
+        console.log('Response data:', data);
+       
+
+       
+
+        const dates = data.pred_dates;
+
+        // Giá dự đoán (USD/lượng)
+        const prices_pred = data.predictions_usd_ounce.map(p => Number(p));
+
+        // Giá thực tế: chuyển từ ETF sang USD/lượng
+        const prices_real = data.real_prices.map(p => Number(p));
+        
+        // Trace 1: Dự đoán (màu vàng)
+        const trace_pred = {
+          x: dates,
+          y: prices_pred,
+          type: 'scatter',
+          mode: 'lines+markers',
+          name: 'Predicted Price',
+          line: { color: 'gold', width: 2 },
+          marker: { color: 'orange', size: 7 },
+          hovertemplate: 'Date: %{x}<br>Predicted: %{y:.2f} USD/lượng<extra></extra>'
+        };
+
+        // Trace 2: Thực tế (màu đỏ)
+        const trace_real = {
+          x: dates,
+          y: prices_real,
+          type: 'scatter',
+          mode: 'lines+markers',
+          name: 'Real Price',
+          line: { color: 'red', width: 2 },
+          marker: { color: 'darkred', size: 7 },
+          hovertemplate: 'Date: %{x}<br>Real: %{y:.2f} USD/lượng<extra></extra>'
+        };
+
+        // Tính min/max cho toàn bộ dữ liệu
+        const allValues = [...prices_pred, ...prices_real];
+        const minY = Math.min(...allValues);
+        const maxY = Math.max(...allValues);
+
+        // Nới thêm 2% để không dính sát mép
+      
+        const avgY = (minY + maxY) / 2;
+        const halfRange = (maxY - minY) / 2;
+        const padding = halfRange * 0.2; 
+        // Layout
+        const layout = {
+          title: 'Gold Price Prediction vs Real Price (USD/lượng)',
+          margin: { t: 50, r: 20, l: 60, b: 120 },
+          plot_bgcolor: '#fffaf0',
+          paper_bgcolor: '#fffaf0',
+          xaxis: {
+            title: 'Date',
+            tickmode: 'array',
+            tickvals: dates,
+            ticktext: dates,
+            tickangle: -45,
+            tickfont: { size: 11 }
+          },
+          yaxis: {
+            title: { text: 'Gold Price (USD/lượng)', standoff: 40 },
+            automargin: true,
+            tickformat: '.2f',
+            range: [avgY - halfRange - padding, avgY + halfRange + padding] // thêm buffer 2% để hiển thị đẹp
+          }
+        };
+
+        Plotly.newPlot('chart', [trace_pred, trace_real], layout, { responsive: true });
+
+      } catch (err) {
+        console.error('Error:', err);
+        alert('Error: ' + err.message);
+      }
+    });
+  </script>
+</body>
+</html>
