@@ -4,7 +4,9 @@ import os
 import pandas as pd
 from werkzeug.utils import secure_filename
 from tensorflow.keras.models import load_model
-
+from tensorflow.keras.models import load_model
+from tensorflow.keras.losses import MeanSquaredError
+import pickle
 # Import các hàm xử lý (giữ nguyên của bạn)
 from model.model_prediction import preprocess_gold_price, predict_next_days, normalize_data, numerical_columns
 
@@ -80,20 +82,28 @@ def upload_file():
         return jsonify({'error': f"normalize_data failed: {str(e)}"}), 500
 
     # ====== LẤY 30 BẢN GHI CUỐI ======
-    if len(data_input_normalize) < 30:
+    if len(data_input_normalize) < 10:
         return jsonify({'error': 'Dữ liệu quá ngắn. Cần ít nhất 30 bản ghi để dự đoán.'}), 400
 
-    last_30 = data_input_normalize[-30:].values  # shape (30, features)
+    last_30 = data_input_normalize[-10:].values  # shape (30, features)
 
     # ====== LOAD MODEL 1 LẦN & DỰ ĐOÁN ======
     try:
-        model = load_model("src/File_model/lstm_gold_price_model.h5")
+        model = load_model(
+    "src/File_model/lstm_gold_price_model.h5",
+    custom_objects={"mse": MeanSquaredError()},
+    compile=False
+)
     except Exception as e:
         return jsonify({'error': f"Không thể load model: {str(e)}"}), 500
 
     try:
+       
+
+        # Mở file pkl đã lưu
+      
         days = 10
-        predictions = predict_next_days(model, last_30, scaler_X, scaler_y, time_steps=30, days=days)
+        predictions = predict_next_days(model, last_30, scaler_X, scaler_y, time_steps=10, days=days)
         # predictions: array shape (days, ) or (days,1)
         preds_list = [float(x) for x in predictions.flatten().tolist()]
     except Exception as e:
@@ -138,15 +148,14 @@ def upload_file():
    
     # ====== TRẢ VỀ JSON ======
     return jsonify({
-        'pred_dates': real_dates,                     # lấy từ file CSV thực tế
-        'real_prices': real_prices,                   # giá vàng thực tế trong file
-        'predictions_etf': preds_list,
-      
-    
-        'predictions_usd_ounce': preds_usd_ounce,
-     
-      
-    }), 200
+    'pred_dates': real_dates,
+    'real_prices': real_prices,
+    'predictions': preds_usd_ounce,   # 👈 thêm dòng này
+    'predictions_etf': preds_list,
+    'predictions_usd_ounce': preds_usd_ounce,
+}
+), 200
+
 
 if __name__ == '__main__':
     app.run(debug=True, host='127.0.0.1', port=5000)

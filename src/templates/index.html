@@ -2,121 +2,149 @@
 <html lang="vi">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Gold Price Prediction</title>
   <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
   <style>
-    body { font-family: Arial, Helvetica, sans-serif; padding: 18px; background: #fffaf0; }
-    #chart { width: 95%; height: 520px; margin-top: 14px; }
-    form { margin-bottom: 8px; }
-    h1, h2 { color: #333; }
-    button { margin-left: 10px; padding: 6px 12px; }
+    body {
+      font-family: Arial, Helvetica, sans-serif;
+      padding: 18px;
+      background: #fffaf0;
+    }
+    h1 {
+      color: #333;
+      margin-bottom: 10px;
+    }
+    form {
+      margin-bottom: 20px;
+    }
+    button {
+      margin-left: 10px;
+      padding: 6px 12px;
+      cursor: pointer;
+    }
+    #chart {
+      width: 95%;
+      height: 520px;
+      margin-top: 20px;
+    }
   </style>
 </head>
 <body>
-  <h1>Dự đoán giá vàng — Upload test data</h1>
+  <h1>Dự đoán giá vàng — Upload dữ liệu test</h1>
+
   <form id="uploadForm" enctype="multipart/form-data">
     <input type="file" id="file" name="file" accept=".csv" required />
     <button type="submit">Upload</button>
   </form>
 
-  <h2>Dự đoán & Thực tế giá vàng 10 ngày</h2>
   <div id="chart"></div>
 
   <script>
-    document.getElementById('uploadForm').addEventListener('submit', async function (evt) {
+    // === Hàm tính toán các chỉ số đánh giá mô hình ===
+    function calculateMetrics(yTrue, yPred) {
+      const n = yTrue.length;
+
+      // Mean Absolute Error (MAE)
+      const mae = yTrue.reduce((sum, y, i) => sum + Math.abs(y - yPred[i]), 0) / n;
+
+      // Mean Squared Error (MSE)
+      const mse = yTrue.reduce((sum, y, i) => sum + Math.pow(y - yPred[i], 2), 0) / n;
+
+      // Root Mean Squared Error (RMSE)
+      const rmse = Math.sqrt(mse);
+
+      // R² Score
+      const meanY = yTrue.reduce((a, b) => a + b, 0) / n;
+      const ssRes = yTrue.reduce((sum, y, i) => sum + Math.pow(y - yPred[i], 2), 0);
+      const ssTot = yTrue.reduce((sum, y) => sum + Math.pow(y - meanY, 2), 0);
+      const r2 = 1 - ssRes / ssTot;
+
+      return { mae, mse, rmse, r2 };
+    }
+
+    document.getElementById('uploadForm').addEventListener('submit', async (evt) => {
       evt.preventDefault();
 
       const fileInput = document.getElementById('file');
       if (!fileInput.files.length) {
-        console.log('No file selected');
+        alert('Vui lòng chọn file CSV trước khi upload!');
         return;
       }
 
-      const fd = new FormData();
-      fd.append('file', fileInput.files[0]);
+      const formData = new FormData();
+      formData.append('file', fileInput.files[0]);
 
       try {
-        const resp = await fetch('http://127.0.0.1:5000/upload', { method: 'POST', body: fd });
-        if (!resp.ok) {
-          const text = await resp.text();
-          throw new Error(`Server returned ${resp.status}: ${text}`);
+        const response = await fetch('http://127.0.0.1:5000/upload', {
+          method: 'POST',
+          body: formData
+        });
+
+        if (!response.ok) {
+          const text = await response.text();
+          throw new Error(`Server returned ${response.status}: ${text}`);
         }
-        const data = await resp.json();
+
+        const data = await response.json();
         console.log('Response data:', data);
-       
-
-       
-
-        const dates = data.pred_dates;
-
-        // Giá dự đoán (USD/lượng)
-        const prices_pred = data.predictions_usd_ounce.map(p => Number(p));
-
-        // Giá thực tế: chuyển từ ETF sang USD/lượng
-        const prices_real = data.real_prices.map(p => Number(p));
-        
-        // Trace 1: Dự đoán (màu vàng)
-        const trace_pred = {
-          x: dates,
-          y: prices_pred,
-          type: 'scatter',
-          mode: 'lines+markers',
-          name: 'Predicted Price',
-          line: { color: 'gold', width: 2 },
-          marker: { color: 'orange', size: 7 },
-          hovertemplate: 'Date: %{x}<br>Predicted: %{y:.2f} USD/lượng<extra></extra>'
-        };
-
-        // Trace 2: Thực tế (màu đỏ)
-        const trace_real = {
-          x: dates,
-          y: prices_real,
-          type: 'scatter',
-          mode: 'lines+markers',
-          name: 'Real Price',
-          line: { color: 'red', width: 2 },
-          marker: { color: 'darkred', size: 7 },
-          hovertemplate: 'Date: %{x}<br>Real: %{y:.2f} USD/lượng<extra></extra>'
-        };
-
-        // Tính min/max cho toàn bộ dữ liệu
-        const allValues = [...prices_pred, ...prices_real];
-        const minY = Math.min(...allValues);
-        const maxY = Math.max(...allValues);
-
-        // Nới thêm 2% để không dính sát mép
       
-        const avgY = (minY + maxY) / 2;
-        const halfRange = (maxY - minY) / 2;
-        const padding = halfRange * 0.2; 
-        // Layout
+        // Lấy dữ liệu từ backend
+        const dates = data.pred_dates;
+        const predPrices = data.predictions.map(Number);
+        const realPrices = data.real_prices.map(Number);
+
+        // === Tính các chỉ số đánh giá ===
+        const metrics = calculateMetrics(realPrices, predPrices);
+        console.log('📊 Model Evaluation Metrics:');
+        console.log(`MAE:  ${metrics.mae.toFixed(4)}`);
+        console.log(`MSE:  ${metrics.mse.toFixed(4)}`);
+        console.log(`RMSE: ${metrics.rmse.toFixed(4)}`);
+        console.log(`R²:   ${metrics.r2.toFixed(4)}`);
+
+        // === Vẽ biểu đồ ===
+        const tracePred = {
+          x: dates,
+          y: predPrices,
+          type: 'scatter',
+          mode: 'lines+markers',
+          name: 'Giá dự đoán',
+          line: { color: 'gold', width: 2 },
+          marker: { color: 'orange', size: 7 }
+        };
+
+        const traceReal = {
+          x: dates,
+          y: realPrices,
+          type: 'scatter',
+          mode: 'lines+markers',
+          name: 'Giá thực tế',
+          line: { color: 'red', width: 2 },
+          marker: { color: 'darkred', size: 7 }
+        };
+
         const layout = {
-          title: 'Gold Price Prediction vs Real Price (USD/lượng)',
-          margin: { t: 50, r: 20, l: 60, b: 120 },
+          title: 'So sánh giá vàng dự đoán và giá thực tế (USD/lượng)',
           plot_bgcolor: '#fffaf0',
           paper_bgcolor: '#fffaf0',
+          margin: { t: 60, r: 40, l: 60, b: 100 },
           xaxis: {
-            title: 'Date',
-            tickmode: 'array',
-            tickvals: dates,
-            ticktext: dates,
+            title: 'Ngày',
             tickangle: -45,
             tickfont: { size: 11 }
           },
           yaxis: {
-            title: { text: 'Gold Price (USD/lượng)', standoff: 40 },
-            automargin: true,
-            tickformat: '.2f',
-            range: [avgY - halfRange - padding, avgY + halfRange + padding] // thêm buffer 2% để hiển thị đẹp
-          }
+            title: 'Giá vàng (USD/lượng)',
+            tickformat: '.2f'
+          },
+          legend: { orientation: 'h', y: -0.3 }
         };
 
-        Plotly.newPlot('chart', [trace_pred, trace_real], layout, { responsive: true });
+        Plotly.newPlot('chart', [tracePred, traceReal], layout, { responsive: true });
 
-      } catch (err) {
-        console.error('Error:', err);
-        alert('Error: ' + err.message);
+      } catch (error) {
+        console.error('Error:', error);
+        alert('Đã xảy ra lỗi: ' + error.message);
       }
     });
   </script>

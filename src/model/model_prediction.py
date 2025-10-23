@@ -19,7 +19,8 @@ def compute_rsi(data, window=14):
     return rsi
 
 # Hàm tính MACD
-def compute_macd(data, short_window=12, long_window=26, signal_window=9):
+# Hàm tính MACD
+def compute_macd(data, short_window=3, long_window=9, signal_window=7):
     ema_short = data['gold_price'].ewm(span=short_window, adjust=False).mean()
     ema_long = data['gold_price'].ewm(span=long_window, adjust=False).mean()
     
@@ -31,9 +32,10 @@ def compute_macd(data, short_window=12, long_window=26, signal_window=9):
 
 # Tiền xử lý dữ liệu (tạo các đặc trưng mới)
 # Tiền xử lý dữ liệu (tạo các đặc trưng mới)
+# Tiền xử lý dữ liệu (tạo các đặc trưng mới)
 def preprocess_gold_price(data):
     """
-    Tiền xử lý cột gold_price: tạo rolling mean, cột lag và gắn nhãn cho thời kỳ tăng trưởng.
+    Tiền xử lý cột gold_price: tạo rolling mean, rolling std, cột lag và các chỉ số tài chính khác.
     
     :param data: DataFrame chứa dữ liệu ban đầu
     :return: DataFrame đã được xử lý
@@ -41,54 +43,48 @@ def preprocess_gold_price(data):
     # Tạo rolling mean cho gold_price (trị trung bình động trong 30 và 50 ngày)
     data['gold_price_rolling_mean_30'] = data['gold_price'].rolling(window=30).mean()
     data['gold_price_rolling_mean_50'] = data['gold_price'].rolling(window=50).mean()
-    
-    
+
+    # Rolling standard deviation (độ biến động - volatility)
+    data['gold_price_rolling_std_7'] = data['gold_price'].rolling(window=7).std()
+    data['gold_price_rolling_std_14'] = data['gold_price'].rolling(window=14).std()
+    data['gold_price_rolling_std_30'] = data['gold_price'].rolling(window=30).std()
+
     # Tạo cột lag cho giá vàng
     data['gold_price_lag1'] = data['gold_price'].shift(1)
-    
+    data['gold_price_lag3'] = data['gold_price'].shift(3)
+    data['gold_price_lag5'] = data['gold_price'].shift(5)
+    data['gold_price_lag7'] = data['gold_price'].shift(7)
 
     # Tạo cột lag cho các biến khác như oil_price, usd_index, sp500, fed_rate, cpi_us, bond_yield
     data['oil_price_lag3'] = data['oil_price'].shift(3)
     data['usd_index_lag3'] = data['usd_index'].shift(3)
     data['sp500_lag3'] = data['sp500'].shift(3)
-    data['fed_rate_lag3'] = data['fed_rate'].shift(3)
     data['cpi_us_lag3'] = data['cpi_us'].shift(3)
-    data['bond_yield_lag3'] = data['bond_yield'].shift(3)
     
+    # Tính RSI và MACD
+    data['rsi_14'] = compute_rsi(data, window=14)
+    data['macd'], data['macd_signal'], data['macd_histogram'] = compute_macd(data, short_window=3, long_window=9, signal_window=7)
+
+    
+    # Tạo các tỷ lệ so sánh
     data['gold_oil_ratio'] = data['gold_price'] / data['oil_price']
     data['gold_usd_ratio'] = data['gold_price'] / data['usd_index']
-    data['gold_fed_ratio'] = data['gold_price'] / data['fed_rate']
     data['gold_cpi_ratio'] = data['gold_price'] / data['cpi_us']
-    
-    
-    
 
 
-    # Tạo chỉ số chênh lệch lợi suất trái phiếu (bond yield spread)
-    data['bond_yield_spread'] = data['bond_yield'] - data['bond_yield'].shift(1)
-    # Loại bỏ giá trị NaN (do tạo cột lag và rolling mean)
-    data = data.dropna()
-    
-    # Tạo các tính năng từ 'date' (như tháng, ngày trong tuần, quý, v.v.)
-    data['month'] = data['date'].dt.month
-    data['day_of_week'] = data['date'].dt.dayofweek
-    data['quarter'] = data['date'].dt.quarter
-    
-    # Tính RSI cho giá vàng và thêm vào dataframe
-    data['RSI'] = compute_rsi(data)
 
-    # Tính MACD, Signal line và Histogram và thêm vào dataframe
-    data['MACD'], data['Signal_Line'], data['Histogram'] = compute_macd(data)
+    # EMA và rolling mean bổ sung
     data['gold_price_ema_30'] = data['gold_price'].ewm(span=30, adjust=False).mean()
     data['gold_price_rolling_mean_7'] = data['gold_price'].rolling(window=7).mean()
-    
-     # Tạo sự thay đổi theo quý
-    data['quarterly_change'] = data['gold_price'].pct_change(periods=90)
 
     # Loại bỏ cột 'date' vì không cần thiết cho LSTM
     data = data.drop(columns=['date'])
-    data = data.dropna()  # Loại bỏ các hàng có giá trị NaN sau khi tính toán RSI và MACD
+  # Loại bỏ cột fed_rate vì có nhiều giá trị bị thiếu
+
+    data = data.dropna()
+
     return data
+
 
 # Chuẩn hóa dữ liệu: MinMaxScaler cho tất cả các biến
 def normalize_data(data, numerical_columns):
@@ -153,11 +149,11 @@ def create_dataset_for_lstm(data, time_steps=30):
 
 
 # Định nghĩa các cột số liệu
-numerical_columns = [ 'oil_price', 'usd_index', 'sp500', 'fed_rate', 'cpi_us', 'bond_yield', 
-                     'gold_price_lag1', 'oil_price_lag3', 'usd_index_lag3', 'sp500_lag3',
-                     'fed_rate_lag3', 'cpi_us_lag3', 'bond_yield_lag3','gold_oil_ratio','gold_cpi_ratio'
-                     ,'gold_usd_ratio','gold_fed_ratio','gold_price_rolling_mean_7','quarterly_change'
-                     ,"RSI", "MACD", "Signal_Line", "Histogram",'gold_price_ema_30',
+numerical_columns = [ 'oil_price', 'usd_index', 'sp500',  'cpi_us','fed_rate', 'bond_yield',
+                     'gold_price_lag1','gold_price_lag3','gold_price_lag5','gold_price_lag7', 'oil_price_lag3', 'usd_index_lag3', 'sp500_lag3',
+                     'cpi_us_lag3','gold_oil_ratio','gold_cpi_ratio'
+                     ,'gold_usd_ratio','gold_price_rolling_mean_7','gold_price_rolling_std_7','gold_price_rolling_std_14'
+                     ,'gold_price_ema_30','rsi_14','macd','macd_signal','macd_histogram',
                        'gold_price_rolling_mean_30', 
                      'gold_price_rolling_mean_50']
 
@@ -222,7 +218,7 @@ numerical_columns = [ 'oil_price', 'usd_index', 'sp500', 'fed_rate', 'cpi_us', '
 
 
 
-def predict_next_days(model, last_data, scaler_X, scaler_y, time_steps=30, days=10):
+def predict_next_days(model, last_data, scaler_X, scaler_y, time_steps=10, days=10):
     """
     Dự đoán giá vàng trong `days` ngày tiếp theo bằng mô hình LSTM.
     """
@@ -254,6 +250,9 @@ def predict_next_days(model, last_data, scaler_X, scaler_y, time_steps=30, days=
     predictions_actual = scaler_y.inverse_transform(np.array(predictions).reshape(-1, 1))
 
     return predictions_actual.flatten()
+# Giả sử bạn đã có dữ liệu cuối cùng (last_data) và mô hình LSTM đã huấn luyện
+# In ra kết quả dự đoán cho 10 ngày
+
 # # Giả sử bạn đã có dữ liệu cuối cùng (last_data) và mô hình LSTM đã huấn luyện
 # last_data = test_data[-30:].values  # Chọn 30 ngày cuối cùng trong test_data (30, 31)
 # print(test_data[-30:].head())
